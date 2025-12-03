@@ -1,0 +1,10 @@
+{
+  "type": "module",
+  "dependencies": {
+    "dotenv": "^17.2.3",
+    "kysely": "^0.28.8",
+    "openai": "^6.9.1",
+    "pg": "^8.11.3",
+    "telegraf": "^4.16.3"
+  }
+}
