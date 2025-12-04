@@ -1,5 +1,9 @@
 {
   "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js"
+  },
   "dependencies": {
     "dotenv": "^17.2.3",
     "kysely": "^0.28.8",
