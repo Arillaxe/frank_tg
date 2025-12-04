@@ -1,7 +1,9 @@
 import { db } from "./db.js";
 import { sql } from "kysely";
+import { logger } from "../utils/logger.js";
 
 export async function initDb() {
+  logger.info("Creating transactions table...");
   await db.schema
     .createTable("transactions")
     .ifNotExists()
@@ -14,7 +16,9 @@ export async function initDb() {
       col.defaultTo(sql`now()`).notNull()
     )
     .execute();
+  logger.info("Transactions table ready");
 
+  logger.info("Creating conversation_messages table...");
   await db.schema
     .createTable("conversation_messages")
     .ifNotExists()
@@ -26,7 +30,9 @@ export async function initDb() {
       col.defaultTo(sql`now()`).notNull()
     )
     .execute();
+  logger.info("Conversation messages table ready");
 
+  logger.info("Creating allowed_users table...");
   await db.schema
     .createTable("allowed_users")
     .ifNotExists()
@@ -37,7 +43,9 @@ export async function initDb() {
       col.defaultTo(sql`now()`).notNull()
     )
     .execute();
+  logger.info("Allowed users table ready");
 
+  logger.info("Creating indexes...");
   await db.schema
     .createIndex("transactions_user_id_idx")
     .ifNotExists()
@@ -65,5 +73,6 @@ export async function initDb() {
     .on("conversation_messages")
     .column("created_at")
     .execute();
+  logger.info("All indexes created");
 }
 

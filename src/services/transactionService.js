@@ -17,20 +17,26 @@ import { formatTransactionList, getPeriodText } from "../utils/formatters.js";
 import { formatDate } from "../utils/dateUtils.js";
 import { MESSAGES } from "../constants/messages.js";
 import { TRANSACTION_TYPES } from "../constants/commands.js";
+import { logger } from "../utils/logger.js";
+import { getUsernameForLogging } from "../utils/username.js";
 
 export async function addTransaction(userId, amount, type, description, ctx) {
+  const username = await getUsernameForLogging(userId, ctx.from?.username);
   const transaction = await saveTransaction(
     userId,
     amount,
     type,
-    description || null
+    description || null,
+    ctx.from?.username
   );
   const response = MESSAGES.TRANSACTION_ADDED(type, amount, description);
+  logger.info({ username, response }, "Sending transaction added response");
   await ctx.reply(response);
   await saveConversationMessage(
     userId,
     "assistant",
-    JSON.stringify({ action: "add", response })
+    JSON.stringify({ action: "add", response }),
+    ctx.from?.username
   );
   return transaction;
 }
@@ -49,7 +55,8 @@ export async function listTransactions(
       transactions = await getTransactionsByDateRange(
         userId,
         dateRange.start,
-        dateRange.end
+        dateRange.end,
+        ctx.from?.username
       );
     }
   } else if (command.timeFrame) {
@@ -58,14 +65,15 @@ export async function listTransactions(
       transactions = await getTransactionsByDateRange(
         userId,
         dateRange.start,
-        dateRange.end
+        dateRange.end,
+        ctx.from?.username
       );
     }
   }
 
   if (transactions.length === 0 && !dateRange) {
     const limit = command.limit || 10;
-    transactions = await getTransactions(userId, limit);
+    transactions = await getTransactions(userId, limit, ctx.from?.username);
   }
 
   if (transactions.length === 0) {
@@ -81,9 +89,11 @@ export async function listTransactions(
       )}`
     : "";
 
+  const username = await getUsernameForLogging(userId, ctx.from?.username);
   const listResponse = `Вот ${transactions.length} транзакций${periodText}:\n\n${list}`;
+  logger.info({ username, count: transactions.length }, "Sending transactions list response");
   await ctx.reply(listResponse);
-  await saveConversationMessage(userId, "assistant", listResponse);
+  await saveConversationMessage(userId, "assistant", listResponse, ctx.from?.username);
 }
 
 export async function getBalanceForUser(
@@ -100,7 +110,8 @@ export async function getBalanceForUser(
       balance = await getBalanceByDateRange(
         userId,
         balanceDateRange.start,
-        balanceDateRange.end
+        balanceDateRange.end,
+        ctx.from?.username
       );
     }
   } else if (command.timeFrame) {
@@ -109,13 +120,14 @@ export async function getBalanceForUser(
       balance = await getBalanceByDateRange(
         userId,
         balanceDateRange.start,
-        balanceDateRange.end
+        balanceDateRange.end,
+        ctx.from?.username
       );
     }
   }
 
   if (!balance) {
-    balance = await getBalance(userId);
+    balance = await getBalance(userId, ctx.from?.username);
   }
 
   const balancePeriodText = balanceDateRange
@@ -124,14 +136,16 @@ export async function getBalanceForUser(
       )}`
     : "";
 
+  const username = await getUsernameForLogging(userId, ctx.from?.username);
   const balanceResponse = MESSAGES.BALANCE(
     balance.balance,
     balance.earnings,
     balance.spendings,
     balancePeriodText
   );
+  logger.info({ username, balance: balance.balance }, "Sending balance response");
   await ctx.reply(balanceResponse);
-  await saveConversationMessage(userId, "assistant", balanceResponse);
+  await saveConversationMessage(userId, "assistant", balanceResponse, ctx.from?.username);
 }
 
 export async function deleteTransactions(
@@ -145,7 +159,8 @@ export async function deleteTransactions(
       await deleteTransactionsByDateRange(
         userId,
         dateRange.start,
-        dateRange.end
+        dateRange.end,
+        ctx.from?.username
       );
       await ctx.reply(
         `Удалил транзакции за период с ${formatDate(
@@ -159,7 +174,8 @@ export async function deleteTransactions(
           action: "delete",
           startDate: dateRange.start,
           endDate: dateRange.end,
-        })
+        }),
+        ctx.from?.username
       );
       return;
     }
@@ -171,7 +187,8 @@ export async function deleteTransactions(
       await deleteTransactionsByDateRange(
         userId,
         dateRange.start,
-        dateRange.end
+        dateRange.end,
+        ctx.from?.username
       );
       const periodText = getPeriodText(command.timeFrame);
       await ctx.reply(`Удалил транзакции за ${periodText}`);
@@ -183,7 +200,8 @@ export async function deleteTransactions(
           timeFrame: command.timeFrame,
           startDate: dateRange.start,
           endDate: dateRange.end,
-        })
+        }),
+        ctx.from?.username
       );
       return;
     }
@@ -196,7 +214,8 @@ export async function deleteTransactions(
     await saveConversationMessage(
       userId,
       "assistant",
-      JSON.stringify({ action: "delete", transactionId: lastTx.id })
+      JSON.stringify({ action: "delete", transactionId: lastTx.id }),
+      ctx.from?.username
     );
   } else {
     await ctx.reply(MESSAGES.NO_LAST_TRANSACTION);
@@ -205,7 +224,7 @@ export async function deleteTransactions(
 
 export async function editTransaction(userId, command, ctx) {
   let txToEdit = null;
-  const recentTransactions = await getTransactions(userId, 10);
+    const recentTransactions = await getTransactions(userId, 10, ctx.from?.username);
 
   if (command.transactionPosition && recentTransactions.length > 0) {
     const pos = command.transactionPosition - 1;
@@ -213,18 +232,19 @@ export async function editTransaction(userId, command, ctx) {
       txToEdit = recentTransactions[pos];
     }
   } else if (command.transactionId) {
-    txToEdit = await getTransactionById(command.transactionId, userId);
+      txToEdit = await getTransactionById(command.transactionId, userId, ctx.from?.username);
   } else if (command.searchDescription) {
-    const found = await findTransactionsByDescription(
-      userId,
-      command.searchDescription,
-      1
-    );
+      const found = await findTransactionsByDescription(
+        userId,
+        command.searchDescription,
+        1,
+        ctx.from?.username
+      );
     if (found.length > 0) {
       txToEdit = found[0];
     }
   } else {
-    txToEdit = await getLastTransaction(userId);
+      txToEdit = await getLastTransaction(userId, ctx.from?.username);
   }
 
   if (!txToEdit) {
@@ -237,15 +257,16 @@ export async function editTransaction(userId, command, ctx) {
     return;
   }
 
-  const updated = await updateTransaction(
-    txToEdit.id,
-    userId,
-    command.amount,
-    command.type,
-    command.description !== undefined
-      ? command.description
-      : txToEdit.description
-  );
+      const updated = await updateTransaction(
+        txToEdit.id,
+        userId,
+        command.amount,
+        command.type,
+        command.description !== undefined
+          ? command.description
+          : txToEdit.description,
+        ctx.from?.username
+      );
 
   if (updated) {
     const response = MESSAGES.TRANSACTION_UPDATED(
@@ -259,7 +280,8 @@ export async function editTransaction(userId, command, ctx) {
     await saveConversationMessage(
       userId,
       "assistant",
-      JSON.stringify({ action: "edit", response })
+      JSON.stringify({ action: "edit", response }),
+      ctx.from?.username
     );
   } else {
     await ctx.reply("Ошибка при обновлении транзакции");

@@ -10,13 +10,26 @@ import {
 import { listUsers } from "../services/userService.js";
 import { saveConversationMessage } from "../database/repositories/conversationRepository.js";
 import { isAdminByUsername } from "../middleware/auth.js";
+import { logger } from "../utils/logger.js";
+import { getUsernameForLogging } from "../utils/username.js";
 
 export async function executeCommand(command, userId, ctx) {
+  const username = await getUsernameForLogging(userId, ctx.from?.username);
+  logger.info({ username, command: command.command }, "Executing command");
   switch (command.command) {
     case COMMANDS.CHAT:
       const chatResponse = command.responseText || "Чем могу помочь?";
+      logger.info(
+        { username, response: chatResponse },
+        "Sending chat response"
+      );
       await ctx.reply(chatResponse);
-      await saveConversationMessage(userId, "assistant", chatResponse);
+      await saveConversationMessage(
+        userId,
+        "assistant",
+        chatResponse,
+        ctx.from?.username
+      );
       break;
 
     case COMMANDS.ADD:
@@ -53,7 +66,6 @@ export async function executeCommand(command, userId, ctx) {
       break;
 
     case COMMANDS.LIST_USERS:
-      const username = ctx.from?.username;
       if (isAdminByUsername(username)) {
         await listUsers(userId, ctx);
       } else {
@@ -63,8 +75,12 @@ export async function executeCommand(command, userId, ctx) {
 
     default:
       await ctx.reply(MESSAGES.UNKNOWN_COMMAND);
-      await saveConversationMessage(userId, "assistant", MESSAGES.UNKNOWN_COMMAND);
+      await saveConversationMessage(
+        userId,
+        "assistant",
+        MESSAGES.UNKNOWN_COMMAND,
+        ctx.from?.username
+      );
       break;
   }
 }
-

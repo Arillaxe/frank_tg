@@ -7,7 +7,7 @@ export function isAdminByUsername(username) {
 
 export async function checkAccess(userId, username) {
   return (
-    (await isUserAllowed(userId)) || isAdminByUsername(username)
+    (await isUserAllowed(userId, username)) || isAdminByUsername(username)
   );
 }
 

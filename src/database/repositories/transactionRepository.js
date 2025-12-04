@@ -1,7 +1,20 @@
 import { db } from "../db.js";
+import { logger } from "../../utils/logger.js";
+import { getUsernameForLogging } from "../../utils/username.js";
 
-export async function saveTransaction(userId, amount, type, description) {
-  return await db
+export async function saveTransaction(
+  userId,
+  amount,
+  type,
+  description,
+  telegramUsername = null
+) {
+  const username = await getUsernameForLogging(userId, telegramUsername);
+  logger.info(
+    { username, amount, type, description },
+    "DB: Saving transaction"
+  );
+  const result = await db
     .insertInto("transactions")
     .values({
       user_id: userId,
@@ -11,20 +24,40 @@ export async function saveTransaction(userId, amount, type, description) {
     })
     .returningAll()
     .executeTakeFirst();
+  logger.info({ username, transactionId: result?.id }, "DB: Transaction saved");
+  return result;
 }
 
-export async function getTransactions(userId, limit = 10) {
-  return await db
+export async function getTransactions(
+  userId,
+  limit = 10,
+  telegramUsername = null
+) {
+  const username = await getUsernameForLogging(userId, telegramUsername);
+  logger.info({ username, limit }, "DB: Getting transactions");
+  const result = await db
     .selectFrom("transactions")
     .selectAll()
     .where("user_id", "=", userId)
     .orderBy("created_at", "desc")
     .limit(limit)
     .execute();
+  logger.info({ username, count: result.length }, "DB: Transactions retrieved");
+  return result;
 }
 
-export async function getTransactionsByDateRange(userId, startDate, endDate) {
-  return await db
+export async function getTransactionsByDateRange(
+  userId,
+  startDate,
+  endDate,
+  telegramUsername = null
+) {
+  const username = await getUsernameForLogging(userId, telegramUsername);
+  logger.info(
+    { username, startDate, endDate },
+    "DB: Getting transactions by date range"
+  );
+  const result = await db
     .selectFrom("transactions")
     .selectAll()
     .where("user_id", "=", userId)
@@ -32,23 +65,45 @@ export async function getTransactionsByDateRange(userId, startDate, endDate) {
     .where("created_at", "<=", endDate)
     .orderBy("created_at", "desc")
     .execute();
+  logger.info(
+    { username, count: result.length },
+    "DB: Transactions by date range retrieved"
+  );
+  return result;
 }
 
-export async function getTransactionById(transactionId, userId) {
-  return await db
+export async function getTransactionById(
+  transactionId,
+  userId,
+  telegramUsername = null
+) {
+  const username = await getUsernameForLogging(userId, telegramUsername);
+  logger.info({ username, transactionId }, "DB: Getting transaction by ID");
+  const result = await db
     .selectFrom("transactions")
     .selectAll()
     .where("id", "=", transactionId)
     .where("user_id", "=", userId)
     .executeTakeFirst();
+  logger.info(
+    { username, transactionId, found: !!result },
+    "DB: Transaction by ID retrieved"
+  );
+  return result;
 }
 
 export async function findTransactionsByDescription(
   userId,
   searchText,
-  limit = 5
+  limit = 5,
+  telegramUsername = null
 ) {
-  return await db
+  const username = await getUsernameForLogging(userId, telegramUsername);
+  logger.info(
+    { username, searchText, limit },
+    "DB: Finding transactions by description"
+  );
+  const result = await db
     .selectFrom("transactions")
     .selectAll()
     .where("user_id", "=", userId)
@@ -56,37 +111,68 @@ export async function findTransactionsByDescription(
     .orderBy("created_at", "desc")
     .limit(limit)
     .execute();
+  logger.info(
+    { username, count: result.length },
+    "DB: Transactions by description found"
+  );
+  return result;
 }
 
-export async function getLastTransaction(userId) {
-  return await db
+export async function getLastTransaction(userId, telegramUsername = null) {
+  const username = await getUsernameForLogging(userId, telegramUsername);
+  logger.info({ username }, "DB: Getting last transaction");
+  const result = await db
     .selectFrom("transactions")
     .selectAll()
     .where("user_id", "=", userId)
     .orderBy("created_at", "desc")
     .limit(1)
     .executeTakeFirst();
+  logger.info({ username, found: !!result }, "DB: Last transaction retrieved");
+  return result;
 }
 
-export async function deleteTransaction(transactionId, userId) {
-  return await db
+export async function deleteTransaction(
+  transactionId,
+  userId,
+  telegramUsername = null
+) {
+  const username = await getUsernameForLogging(userId, telegramUsername);
+  logger.info({ username, transactionId }, "DB: Deleting transaction");
+  const result = await db
     .deleteFrom("transactions")
     .where("id", "=", transactionId)
     .where("user_id", "=", userId)
     .execute();
+  logger.info(
+    { username, transactionId, deleted: result.length },
+    "DB: Transaction deleted"
+  );
+  return result;
 }
 
 export async function deleteTransactionsByDateRange(
   userId,
   startDate,
-  endDate
+  endDate,
+  telegramUsername = null
 ) {
-  return await db
+  const username = await getUsernameForLogging(userId, telegramUsername);
+  logger.info(
+    { username, startDate, endDate },
+    "DB: Deleting transactions by date range"
+  );
+  const result = await db
     .deleteFrom("transactions")
     .where("user_id", "=", userId)
     .where("created_at", ">=", startDate)
     .where("created_at", "<=", endDate)
     .execute();
+  logger.info(
+    { username, deleted: result.length },
+    "DB: Transactions deleted by date range"
+  );
+  return result;
 }
 
 export async function updateTransaction(
@@ -94,9 +180,15 @@ export async function updateTransaction(
   userId,
   amount,
   type,
-  description
+  description,
+  telegramUsername = null
 ) {
-  return await db
+  const username = await getUsernameForLogging(userId, telegramUsername);
+  logger.info(
+    { username, transactionId, amount, type },
+    "DB: Updating transaction"
+  );
+  const result = await db
     .updateTable("transactions")
     .set({
       amount: amount.toString(),
@@ -107,9 +199,13 @@ export async function updateTransaction(
     .where("user_id", "=", userId)
     .returningAll()
     .executeTakeFirst();
+  logger.info({ username, transactionId }, "DB: Transaction updated");
+  return result;
 }
 
-export async function getBalance(userId) {
+export async function getBalance(userId, telegramUsername = null) {
+  const username = await getUsernameForLogging(userId, telegramUsername);
+  logger.info({ username }, "DB: Getting balance");
   const earningsResult = await db
     .selectFrom("transactions")
     .select((eb) => eb.fn.sum("amount").as("total"))
@@ -126,10 +222,22 @@ export async function getBalance(userId) {
 
   const earnings = parseFloat(earningsResult?.total || "0");
   const spendings = parseFloat(spendingsResult?.total || "0");
-  return { earnings, spendings, balance: earnings - spendings };
+  const balance = { earnings, spendings, balance: earnings - spendings };
+  logger.info({ username, ...balance }, "DB: Balance retrieved");
+  return balance;
 }
 
-export async function getBalanceByDateRange(userId, startDate, endDate) {
+export async function getBalanceByDateRange(
+  userId,
+  startDate,
+  endDate,
+  telegramUsername = null
+) {
+  const username = await getUsernameForLogging(userId, telegramUsername);
+  logger.info(
+    { username, startDate, endDate },
+    "DB: Getting balance by date range"
+  );
   const earningsResult = await db
     .selectFrom("transactions")
     .select((eb) => eb.fn.sum("amount").as("total"))
@@ -150,6 +258,7 @@ export async function getBalanceByDateRange(userId, startDate, endDate) {
 
   const earnings = parseFloat(earningsResult?.total || "0");
   const spendings = parseFloat(spendingsResult?.total || "0");
-  return { earnings, spendings, balance: earnings - spendings };
+  const balance = { earnings, spendings, balance: earnings - spendings };
+  logger.info({ username, ...balance }, "DB: Balance by date range retrieved");
+  return balance;
 }
-
