@@ -2,6 +2,7 @@ import {
   createWallet,
   getWallets,
   getWalletById,
+  getWalletByName,
   updateWallet,
   deleteWallet,
   getDefaultWallet,
@@ -36,9 +37,22 @@ export async function updateWalletData(walletId, userId, name, currency, initial
   return { error: "Failed to update wallet" };
 }
 
-export async function deleteWalletData(walletId, userId, telegramUsername) {
+export async function deleteWalletData(walletIdOrName, userId, telegramUsername) {
+  let walletId = walletIdOrName;
+  
+  if (typeof walletIdOrName === "string" || isNaN(walletIdOrName)) {
+    const wallet = await getWalletByName(userId, walletIdOrName, telegramUsername);
+    if (!wallet) {
+      return { error: `Wallet "${walletIdOrName}" not found`, deleted: 0, success: false };
+    }
+    walletId = wallet.id;
+  }
+  
   const result = await deleteWallet(walletId, userId, telegramUsername);
-  return { deleted: result.length, success: result.length > 0 };
+  if (result.found === false) {
+    return { error: "Wallet not found or you don't have permission to delete it", deleted: 0, success: false };
+  }
+  return { deleted: result.deleted, success: result.deleted > 0 };
 }
 
 export async function getDefaultWalletData(userId, telegramUsername) {
