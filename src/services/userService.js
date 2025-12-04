@@ -5,6 +5,11 @@ import { MESSAGES } from "../constants/messages.js";
 import { logger } from "../utils/logger.js";
 import { getUsernameForLogging } from "../utils/username.js";
 
+export async function listUsersData(userId, telegramUsername) {
+  const users = await getAllUsers();
+  return { users, count: users.length };
+}
+
 export async function listUsers(userId, ctx) {
   const username = await getUsernameForLogging(userId, ctx.from?.username);
   const users = await getAllUsers();

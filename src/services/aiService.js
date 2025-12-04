@@ -5,29 +5,30 @@ import {
   getTransactions,
 } from "../database/repositories/transactionRepository.js";
 import { getConversationHistory, saveConversationMessage } from "../database/repositories/conversationRepository.js";
+import { executeCommandFunction } from "./commandExecutor.js";
 
 const openai = new OpenAI({ apiKey: config.openai.apiKey });
 
-const SYSTEM_MESSAGE_TEMPLATE = `You are a friendly financial assistant bot. You help users track their spending and earnings through natural conversation. 
+const SYSTEM_MESSAGE_PLAN = `You are a friendly financial assistant bot. You help users track their spending and earnings through natural conversation.
 
-You can:
-- Record transactions (spending or earning) when users mention amounts
-- Show transaction lists (can filter by time: today, yesterday, this week, this month, last month, specific dates)
-- Show balance (can filter by time period)
-- Query transactions by date range
-- Edit or delete transactions (can delete by time frame: "delete today", "delete this month", etc.)
-- List allowed users (only for admin users - look for "список пользователей", "кто имеет доступ", "list users", "who has access")
-- Have natural conversations about finances
+You have access to the following functions:
+- addTransaction(amount, type, description) - Record a transaction (type: "spending" or "earning")
+- listTransactions(timeFrame?, startDate?, endDate?, limit?) - Get list of transactions
+- getBalance(timeFrame?, startDate?, endDate?) - Get balance information
+- deleteTransaction(timeFrame?, startDate?, endDate?, transactionId?) - Delete transactions
+- editTransaction(transactionId, amount, type, description) - Edit a transaction
+- listUsers() - List allowed users (admin only)
 
-Current context: {contextInfo}
+When user speaks, decide which functions to call. You can call multiple functions if needed.
+For time frames use: "today", "yesterday", "thisWeek", "thisMonth", "lastMonth", "thisYear"
+For dates use ISO format: "YYYY-MM-DD"
 
-When the user speaks, understand their intent and return JSON with: command ("add", "list", "balance", "query", "undo", "delete", "correct", "edit", "listUsers", "chat", or "unknown"), amount (number, if command is "add", "correct", or "edit"), type ("spending" or "earning", if command is "add", "correct", or "edit"), description (string, if command is "add", "correct", or "edit"), searchDescription (string, if command is "edit"), transactionId (number, if command is "edit"), transactionPosition (number, if command is "edit"), limit (number, if command is "list", default 10), startDate (ISO date string, if command is "query", "list", "delete", or "balance" with time filter), endDate (ISO date string, if command is "query", "list", "delete", or "balance" with time filter), timeFrame (string: "today", "yesterday", "thisWeek", "thisMonth", "lastMonth", "thisYear", if command is "query", "list", "delete", or "balance"), responseText (string, if command is "chat" - a conversational response to the user).
+Current context: {contextInfo}`;
 
-Note: "listUsers" command is only available for admin users and shows the list of allowed users.
+const SYSTEM_MESSAGE_RESPONSE = `You are a friendly financial assistant bot. You just executed some functions and got results.
 
-For time frames, parse natural language like "today", "yesterday", "this week", "this month", "last month", "this year", or specific dates. Return ISO date strings for startDate and endDate, or use timeFrame for common periods.
-
-Be conversational and helpful. If the user is just chatting or asking questions, use command "chat" with a helpful responseText.`;
+Based on the function results, provide a natural, conversational response to the user in Russian.
+Be friendly, helpful, and concise.`;
 
 function buildContextInfo(lastTransaction, recentTransactions) {
   let contextInfo = "";
@@ -55,6 +56,100 @@ function buildContextInfo(lastTransaction, recentTransactions) {
   return contextInfo;
 }
 
+const FUNCTIONS = [
+  {
+    type: "function",
+    function: {
+      name: "addTransaction",
+      description: "Record a new transaction (spending or earning)",
+      parameters: {
+        type: "object",
+        properties: {
+          amount: { type: "number", description: "Transaction amount" },
+          type: { type: "string", enum: ["spending", "earning"], description: "Transaction type" },
+          description: { type: "string", description: "Optional description" },
+        },
+        required: ["amount", "type"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "listTransactions",
+      description: "Get list of transactions, optionally filtered by time period",
+      parameters: {
+        type: "object",
+        properties: {
+          timeFrame: { type: "string", enum: ["today", "yesterday", "thisWeek", "thisMonth", "lastMonth", "thisYear"], description: "Time frame filter" },
+          startDate: { type: "string", description: "Start date in ISO format (YYYY-MM-DD)" },
+          endDate: { type: "string", description: "End date in ISO format (YYYY-MM-DD)" },
+          limit: { type: "number", description: "Maximum number of transactions to return (default: 10)" },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "getBalance",
+      description: "Get balance information, optionally filtered by time period",
+      parameters: {
+        type: "object",
+        properties: {
+          timeFrame: { type: "string", enum: ["today", "yesterday", "thisWeek", "thisMonth", "lastMonth", "thisYear"], description: "Time frame filter" },
+          startDate: { type: "string", description: "Start date in ISO format (YYYY-MM-DD)" },
+          endDate: { type: "string", description: "End date in ISO format (YYYY-MM-DD)" },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "deleteTransaction",
+      description: "Delete transactions by time period or specific transaction ID",
+      parameters: {
+        type: "object",
+        properties: {
+          timeFrame: { type: "string", enum: ["today", "yesterday", "thisWeek", "thisMonth", "lastMonth", "thisYear"], description: "Time frame filter" },
+          startDate: { type: "string", description: "Start date in ISO format (YYYY-MM-DD)" },
+          endDate: { type: "string", description: "End date in ISO format (YYYY-MM-DD)" },
+          transactionId: { type: "number", description: "Specific transaction ID to delete" },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "editTransaction",
+      description: "Edit an existing transaction",
+      parameters: {
+        type: "object",
+        properties: {
+          transactionId: { type: "number", description: "Transaction ID to edit" },
+          amount: { type: "number", description: "New amount" },
+          type: { type: "string", enum: ["spending", "earning"], description: "New transaction type" },
+          description: { type: "string", description: "New description" },
+        },
+        required: ["transactionId", "amount", "type"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "listUsers",
+      description: "List all allowed users (admin only)",
+      parameters: {
+        type: "object",
+        properties: {},
+      },
+    },
+  },
+];
+
 export async function transcribeAudio(audioFile) {
   const transcription = await openai.audio.transcriptions.create({
     file: audioFile,
@@ -63,19 +158,16 @@ export async function transcribeAudio(audioFile) {
   return transcription.text;
 }
 
-export async function parseVoiceCommand(text, userId) {
-  const lastTransaction = await getLastTransaction(userId);
-  const recentTransactions = await getTransactions(userId, 5);
-  const conversationMessages = await getConversationHistory(userId, 20);
+export async function planAndExecuteCommands(text, userId, telegramUsername) {
+  const lastTransaction = await getLastTransaction(userId, telegramUsername);
+  const recentTransactions = await getTransactions(userId, 5, telegramUsername);
+  const conversationMessages = await getConversationHistory(userId, 20, telegramUsername);
   const conversationHistory = conversationMessages
     .reverse()
     .map((m) => ({ role: m.role, content: m.content }));
 
   const contextInfo = buildContextInfo(lastTransaction, recentTransactions);
-  const systemMessage = SYSTEM_MESSAGE_TEMPLATE.replace(
-    "{contextInfo}",
-    contextInfo
-  );
+  const systemMessage = SYSTEM_MESSAGE_PLAN.replace("{contextInfo}", contextInfo);
 
   const messages = [
     { role: "system", content: systemMessage },
@@ -83,23 +175,56 @@ export async function parseVoiceCommand(text, userId) {
     { role: "user", content: text },
   ];
 
+  await saveConversationMessage(userId, "user", text, telegramUsername);
+
   const completion = await openai.chat.completions.create({
     model: config.openai.model,
     messages: messages,
-    response_format: { type: "json_object" },
+    tools: FUNCTIONS,
+    tool_choice: "auto",
   });
 
-  try {
-    const result = JSON.parse(completion.choices[0].message.content);
-    await saveConversationMessage(userId, "user", text);
-    await saveConversationMessage(
-      userId,
-      "assistant",
-      completion.choices[0].message.content
-    );
-    return result;
-  } catch (e) {
-    return { command: "unknown" };
-  }
-}
+  const message = completion.choices[0].message;
+  const toolCalls = message.tool_calls || [];
 
+  if (toolCalls.length === 0) {
+    const response = message.content || "Чем могу помочь?";
+    await saveConversationMessage(userId, "assistant", response, telegramUsername);
+    return { response, functionResults: [] };
+  }
+
+  const functionResults = [];
+  for (const toolCall of toolCalls) {
+    const functionName = toolCall.function.name;
+    const args = JSON.parse(toolCall.function.arguments);
+    
+    const result = await executeCommandFunction(functionName, args, userId, telegramUsername);
+    functionResults.push({
+      function: functionName,
+      arguments: args,
+      result: result,
+    });
+  }
+
+  const responseMessages = [
+    { role: "system", content: SYSTEM_MESSAGE_RESPONSE },
+    ...conversationHistory.slice(-10),
+    { role: "user", content: text },
+    message,
+    ...toolCalls.map((tc, idx) => ({
+      role: "tool",
+      tool_call_id: tc.id,
+      content: JSON.stringify(functionResults[idx].result),
+    })),
+  ];
+
+  const responseCompletion = await openai.chat.completions.create({
+    model: config.openai.model,
+    messages: responseMessages,
+  });
+
+  const finalResponse = responseCompletion.choices[0].message.content;
+  await saveConversationMessage(userId, "assistant", finalResponse, telegramUsername);
+
+  return { response: finalResponse, functionResults };
+}

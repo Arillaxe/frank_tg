@@ -222,6 +222,75 @@ export async function deleteTransactions(
   }
 }
 
+export async function addTransactionData(userId, amount, type, description, telegramUsername) {
+  const transaction = await saveTransaction(
+    userId,
+    amount,
+    type,
+    description || null,
+    telegramUsername
+  );
+  return { transaction, success: true };
+}
+
+export async function listTransactionsData(userId, startDate, endDate, limit, telegramUsername) {
+  let transactions = [];
+  if (startDate && endDate) {
+    transactions = await getTransactionsByDateRange(
+      userId,
+      startDate,
+      endDate,
+      telegramUsername
+    );
+  } else {
+    transactions = await getTransactions(userId, limit || 10, telegramUsername);
+  }
+  return transactions;
+}
+
+export async function getBalanceData(userId, startDate, endDate, telegramUsername) {
+  if (startDate && endDate) {
+    return await getBalanceByDateRange(userId, startDate, endDate, telegramUsername);
+  }
+  return await getBalance(userId, telegramUsername);
+}
+
+export async function deleteTransactionsData(userId, startDate, endDate, telegramUsername, transactionId = null) {
+  if (transactionId) {
+    const result = await deleteTransaction(transactionId, userId, telegramUsername);
+    return { deleted: result.length, transactionId };
+  }
+  if (startDate && endDate) {
+    const result = await deleteTransactionsByDateRange(userId, startDate, endDate, telegramUsername);
+    return { deleted: result.length, startDate, endDate };
+  }
+  const lastTx = await getLastTransaction(userId, telegramUsername);
+  if (lastTx) {
+    const result = await deleteTransaction(lastTx.id, userId, telegramUsername);
+    return { deleted: result.length, transactionId: lastTx.id };
+  }
+  return { deleted: 0, message: "No transactions found" };
+}
+
+export async function editTransactionData(userId, transactionId, amount, type, description, telegramUsername) {
+  const txToEdit = await getTransactionById(transactionId, userId, telegramUsername);
+  if (!txToEdit) {
+    return { error: "Transaction not found" };
+  }
+  const updated = await updateTransaction(
+    transactionId,
+    userId,
+    amount,
+    type,
+    description !== undefined ? description : txToEdit.description,
+    telegramUsername
+  );
+  if (updated) {
+    return { transaction: updated, success: true };
+  }
+  return { error: "Failed to update transaction" };
+}
+
 export async function editTransaction(userId, command, ctx) {
   let txToEdit = null;
     const recentTransactions = await getTransactions(userId, 10, ctx.from?.username);

@@ -1,6 +1,5 @@
 import fs from "fs";
-import { transcribeAudio, parseVoiceCommand } from "../services/aiService.js";
-import { executeCommand } from "./commandHandler.js";
+import { transcribeAudio, planAndExecuteCommands } from "../services/aiService.js";
 import { checkAccess } from "../middleware/auth.js";
 import { MESSAGES } from "../constants/messages.js";
 import { logger } from "../utils/logger.js";
@@ -34,14 +33,19 @@ export async function handleVoiceMessage(ctx) {
 
     logger.info({ username, text }, "Voice transcribed");
 
-    const command = await parseVoiceCommand(text, userId);
-    command.text = text;
+    logger.info({ username }, "Planning and executing commands");
 
-    logger.info({ username, command: command.command }, "Executing command");
+    const { response: finalResponse, functionResults } = await planAndExecuteCommands(
+      text,
+      userId,
+      ctx.from?.username
+    );
 
-    await executeCommand(command, userId, ctx);
+    logger.info({ username, functionsCalled: functionResults.length }, "Commands executed, sending response");
 
-    logger.info({ username, command: command.command }, "Command executed");
+    await ctx.reply(finalResponse);
+
+    logger.info({ username }, "Response sent");
 
     fs.unlinkSync(tempPath);
   } catch (error) {
