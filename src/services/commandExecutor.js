@@ -6,6 +6,14 @@ import {
   editTransactionData,
 } from "./transactionService.js";
 import { listUsersData } from "./userService.js";
+import {
+  createWalletData,
+  listWalletsData,
+  getWalletData,
+  updateWalletData,
+  deleteWalletData,
+  getDefaultWalletData,
+} from "./walletService.js";
 import { getDateRangeForTimeFrame, parseDateRange } from "../utils/dateUtils.js";
 import { logger } from "../utils/logger.js";
 
@@ -20,7 +28,8 @@ export async function executeCommandFunction(functionName, args, userId, telegra
           args.amount,
           args.type,
           args.description,
-          telegramUsername
+          telegramUsername,
+          args.walletId || null
         );
 
       case "listTransactions":
@@ -32,7 +41,9 @@ export async function executeCommandFunction(functionName, args, userId, telegra
               userId,
               dateRange.start,
               dateRange.end,
-              telegramUsername
+              null,
+              telegramUsername,
+              args.walletId || null
             );
           }
         } else if (args.timeFrame) {
@@ -42,7 +53,9 @@ export async function executeCommandFunction(functionName, args, userId, telegra
               userId,
               dateRange.start,
               dateRange.end,
-              telegramUsername
+              null,
+              telegramUsername,
+              args.walletId || null
             );
           }
         } else {
@@ -51,7 +64,8 @@ export async function executeCommandFunction(functionName, args, userId, telegra
             null,
             null,
             args.limit || 10,
-            telegramUsername
+            telegramUsername,
+            args.walletId || null
           );
         }
         return { transactions, count: transactions.length };
@@ -65,7 +79,8 @@ export async function executeCommandFunction(functionName, args, userId, telegra
               userId,
               dateRange.start,
               dateRange.end,
-              telegramUsername
+              telegramUsername,
+              args.walletId || null
             );
           }
         } else if (args.timeFrame) {
@@ -75,11 +90,12 @@ export async function executeCommandFunction(functionName, args, userId, telegra
               userId,
               dateRange.start,
               dateRange.end,
-              telegramUsername
+              telegramUsername,
+              args.walletId || null
             );
           }
         } else {
-          balance = await getBalanceData(userId, null, null, telegramUsername);
+          balance = await getBalanceData(userId, null, null, telegramUsername, args.walletId || null);
         }
         return balance;
 
@@ -129,6 +145,37 @@ export async function executeCommandFunction(functionName, args, userId, telegra
 
       case "listUsers":
         return await listUsersData(userId, telegramUsername);
+
+      case "createWallet":
+        return await createWalletData(
+          userId,
+          args.name,
+          args.currency,
+          args.initialBalance || 0,
+          telegramUsername
+        );
+
+      case "listWallets":
+        return await listWalletsData(userId, telegramUsername);
+
+      case "getWallet":
+        return await getWalletData(args.walletId, userId, telegramUsername);
+
+      case "updateWallet":
+        return await updateWalletData(
+          args.walletId,
+          userId,
+          args.name,
+          args.currency,
+          args.initialBalance,
+          telegramUsername
+        );
+
+      case "deleteWallet":
+        return await deleteWalletData(args.walletId, userId, telegramUsername);
+
+      case "getDefaultWallet":
+        return await getDefaultWalletData(userId, telegramUsername);
 
       default:
         return { error: `Unknown function: ${functionName}` };

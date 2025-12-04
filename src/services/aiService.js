@@ -5,6 +5,7 @@ import {
   getTransactions,
 } from "../database/repositories/transactionRepository.js";
 import { getConversationHistory, saveConversationMessage } from "../database/repositories/conversationRepository.js";
+import { getDefaultWallet } from "../database/repositories/walletRepository.js";
 import { executeCommandFunction } from "./commandExecutor.js";
 
 const openai = new OpenAI({ apiKey: config.openai.apiKey });
@@ -12,16 +13,23 @@ const openai = new OpenAI({ apiKey: config.openai.apiKey });
 const SYSTEM_MESSAGE_PLAN = `You are a friendly financial assistant bot. You help users track their spending and earnings through natural conversation.
 
 You have access to the following functions:
-- addTransaction(amount, type, description) - Record a transaction (type: "spending" or "earning")
-- listTransactions(timeFrame?, startDate?, endDate?, limit?) - Get list of transactions
-- getBalance(timeFrame?, startDate?, endDate?) - Get balance information
+- addTransaction(amount, type, description, walletId?) - Record a transaction (type: "spending" or "earning")
+- listTransactions(timeFrame?, startDate?, endDate?, limit?, walletId?) - Get list of transactions
+- getBalance(timeFrame?, startDate?, endDate?, walletId?) - Get balance information (includes initial_balance for wallet)
 - deleteTransaction(timeFrame?, startDate?, endDate?, transactionId?) - Delete transactions
 - editTransaction(transactionId, amount, type, description) - Edit a transaction
+- createWallet(name, currency, initialBalance?) - Create a new wallet with optional initial balance
+- listWallets() - List all user's wallets
+- getWallet(walletId) - Get wallet details
+- updateWallet(walletId, name, currency, initialBalance) - Update wallet
+- deleteWallet(walletId) - Delete a wallet
+- getDefaultWallet() - Get user's default (first) wallet
 - listUsers() - List allowed users (admin only)
 
 When user speaks, decide which functions to call. You can call multiple functions if needed.
 For time frames use: "today", "yesterday", "thisWeek", "thisMonth", "lastMonth", "thisYear"
 For dates use ISO format: "YYYY-MM-DD"
+If user doesn't specify wallet, use default wallet or ask which wallet to use.
 
 Current context: {contextInfo}`;
 
@@ -68,6 +76,7 @@ const FUNCTIONS = [
           amount: { type: "number", description: "Transaction amount" },
           type: { type: "string", enum: ["spending", "earning"], description: "Transaction type" },
           description: { type: "string", description: "Optional description" },
+          walletId: { type: "number", description: "Optional wallet ID. If not provided, uses default wallet" },
         },
         required: ["amount", "type"],
       },
@@ -85,6 +94,7 @@ const FUNCTIONS = [
           startDate: { type: "string", description: "Start date in ISO format (YYYY-MM-DD)" },
           endDate: { type: "string", description: "End date in ISO format (YYYY-MM-DD)" },
           limit: { type: "number", description: "Maximum number of transactions to return (default: 10)" },
+          walletId: { type: "number", description: "Optional wallet ID to filter transactions" },
         },
       },
     },
@@ -93,13 +103,14 @@ const FUNCTIONS = [
     type: "function",
     function: {
       name: "getBalance",
-      description: "Get balance information, optionally filtered by time period",
+      description: "Get balance information, optionally filtered by time period. For wallets, includes initial_balance in the result",
       parameters: {
         type: "object",
         properties: {
           timeFrame: { type: "string", enum: ["today", "yesterday", "thisWeek", "thisMonth", "lastMonth", "thisYear"], description: "Time frame filter" },
           startDate: { type: "string", description: "Start date in ISO format (YYYY-MM-DD)" },
           endDate: { type: "string", description: "End date in ISO format (YYYY-MM-DD)" },
+          walletId: { type: "number", description: "Optional wallet ID. If provided, balance includes initial_balance" },
         },
       },
     },
@@ -134,6 +145,89 @@ const FUNCTIONS = [
           description: { type: "string", description: "New description" },
         },
         required: ["transactionId", "amount", "type"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "createWallet",
+      description: "Create a new wallet with name, currency, and optional initial balance",
+      parameters: {
+        type: "object",
+        properties: {
+          name: { type: "string", description: "Wallet name" },
+          currency: { type: "string", description: "Currency code (e.g., USD, EUR, RUB)" },
+          initialBalance: { type: "number", description: "Initial balance (default: 0)" },
+        },
+        required: ["name", "currency"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "listWallets",
+      description: "List all user's wallets",
+      parameters: {
+        type: "object",
+        properties: {},
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "getWallet",
+      description: "Get wallet details by ID",
+      parameters: {
+        type: "object",
+        properties: {
+          walletId: { type: "number", description: "Wallet ID" },
+        },
+        required: ["walletId"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "updateWallet",
+      description: "Update wallet name, currency, or initial balance",
+      parameters: {
+        type: "object",
+        properties: {
+          walletId: { type: "number", description: "Wallet ID" },
+          name: { type: "string", description: "New wallet name" },
+          currency: { type: "string", description: "New currency code" },
+          initialBalance: { type: "number", description: "New initial balance" },
+        },
+        required: ["walletId", "name", "currency", "initialBalance"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "deleteWallet",
+      description: "Delete a wallet",
+      parameters: {
+        type: "object",
+        properties: {
+          walletId: { type: "number", description: "Wallet ID" },
+        },
+        required: ["walletId"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "getDefaultWallet",
+      description: "Get user's default (first created) wallet",
+      parameters: {
+        type: "object",
+        properties: {},
       },
     },
   },

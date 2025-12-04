@@ -222,37 +222,39 @@ export async function deleteTransactions(
   }
 }
 
-export async function addTransactionData(userId, amount, type, description, telegramUsername) {
+export async function addTransactionData(userId, amount, type, description, telegramUsername, walletId = null) {
   const transaction = await saveTransaction(
     userId,
     amount,
     type,
     description || null,
-    telegramUsername
+    telegramUsername,
+    walletId
   );
   return { transaction, success: true };
 }
 
-export async function listTransactionsData(userId, startDate, endDate, limit, telegramUsername) {
+export async function listTransactionsData(userId, startDate, endDate, limit, telegramUsername, walletId = null) {
   let transactions = [];
   if (startDate && endDate) {
     transactions = await getTransactionsByDateRange(
       userId,
       startDate,
       endDate,
-      telegramUsername
+      telegramUsername,
+      walletId
     );
   } else {
-    transactions = await getTransactions(userId, limit || 10, telegramUsername);
+    transactions = await getTransactions(userId, limit || 10, telegramUsername, walletId);
   }
   return transactions;
 }
 
-export async function getBalanceData(userId, startDate, endDate, telegramUsername) {
+export async function getBalanceData(userId, startDate, endDate, telegramUsername, walletId = null) {
   if (startDate && endDate) {
-    return await getBalanceByDateRange(userId, startDate, endDate, telegramUsername);
+    return await getBalanceByDateRange(userId, startDate, endDate, telegramUsername, walletId);
   }
-  return await getBalance(userId, telegramUsername);
+  return await getBalance(userId, telegramUsername, walletId);
 }
 
 export async function deleteTransactionsData(userId, startDate, endDate, telegramUsername, transactionId = null) {

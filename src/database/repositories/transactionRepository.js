@@ -7,11 +7,12 @@ export async function saveTransaction(
   amount,
   type,
   description,
-  telegramUsername = null
+  telegramUsername = null,
+  walletId = null
 ) {
   const username = await getUsernameForLogging(userId, telegramUsername);
   logger.info(
-    { username, amount, type, description },
+    { username, amount, type, description, walletId },
     "DB: Saving transaction"
   );
   const result = await db
@@ -21,6 +22,7 @@ export async function saveTransaction(
       amount: amount.toString(),
       type: type,
       description: description || null,
+      wallet_id: walletId || null,
     })
     .returningAll()
     .executeTakeFirst();
@@ -31,14 +33,21 @@ export async function saveTransaction(
 export async function getTransactions(
   userId,
   limit = 10,
-  telegramUsername = null
+  telegramUsername = null,
+  walletId = null
 ) {
   const username = await getUsernameForLogging(userId, telegramUsername);
-  logger.info({ username, limit }, "DB: Getting transactions");
-  const result = await db
+  logger.info({ username, limit, walletId }, "DB: Getting transactions");
+  let query = db
     .selectFrom("transactions")
     .selectAll()
-    .where("user_id", "=", userId)
+    .where("user_id", "=", userId);
+  
+  if (walletId) {
+    query = query.where("wallet_id", "=", walletId);
+  }
+  
+  const result = await query
     .orderBy("created_at", "desc")
     .limit(limit)
     .execute();
@@ -50,19 +59,26 @@ export async function getTransactionsByDateRange(
   userId,
   startDate,
   endDate,
-  telegramUsername = null
+  telegramUsername = null,
+  walletId = null
 ) {
   const username = await getUsernameForLogging(userId, telegramUsername);
   logger.info(
-    { username, startDate, endDate },
+    { username, startDate, endDate, walletId },
     "DB: Getting transactions by date range"
   );
-  const result = await db
+  let query = db
     .selectFrom("transactions")
     .selectAll()
     .where("user_id", "=", userId)
     .where("created_at", ">=", startDate)
-    .where("created_at", "<=", endDate)
+    .where("created_at", "<=", endDate);
+  
+  if (walletId) {
+    query = query.where("wallet_id", "=", walletId);
+  }
+  
+  const result = await query
     .orderBy("created_at", "desc")
     .execute();
   logger.info(
@@ -203,26 +219,50 @@ export async function updateTransaction(
   return result;
 }
 
-export async function getBalance(userId, telegramUsername = null) {
+export async function getBalance(userId, telegramUsername = null, walletId = null) {
   const username = await getUsernameForLogging(userId, telegramUsername);
-  logger.info({ username }, "DB: Getting balance");
-  const earningsResult = await db
+  logger.info({ username, walletId }, "DB: Getting balance");
+  
+  let earningsQuery = db
     .selectFrom("transactions")
     .select((eb) => eb.fn.sum("amount").as("total"))
     .where("user_id", "=", userId)
-    .where("type", "=", "earning")
-    .executeTakeFirst();
-
-  const spendingsResult = await db
+    .where("type", "=", "earning");
+  
+  let spendingsQuery = db
     .selectFrom("transactions")
     .select((eb) => eb.fn.sum("amount").as("total"))
     .where("user_id", "=", userId)
-    .where("type", "=", "spending")
-    .executeTakeFirst();
+    .where("type", "=", "spending");
+  
+  if (walletId) {
+    earningsQuery = earningsQuery.where("wallet_id", "=", walletId);
+    spendingsQuery = spendingsQuery.where("wallet_id", "=", walletId);
+  }
+  
+  const earningsResult = await earningsQuery.executeTakeFirst();
+  const spendingsResult = await spendingsQuery.executeTakeFirst();
 
   const earnings = parseFloat(earningsResult?.total || "0");
   const spendings = parseFloat(spendingsResult?.total || "0");
-  const balance = { earnings, spendings, balance: earnings - spendings };
+  
+  let initialBalance = 0;
+  if (walletId) {
+    const wallet = await db
+      .selectFrom("wallets")
+      .select("initial_balance")
+      .where("id", "=", walletId)
+      .where("user_id", "=", userId)
+      .executeTakeFirst();
+    initialBalance = parseFloat(wallet?.initial_balance || "0");
+  }
+  
+  const balance = { 
+    earnings, 
+    spendings, 
+    balance: initialBalance + earnings - spendings,
+    initialBalance 
+  };
   logger.info({ username, ...balance }, "DB: Balance retrieved");
   return balance;
 }
@@ -231,30 +271,38 @@ export async function getBalanceByDateRange(
   userId,
   startDate,
   endDate,
-  telegramUsername = null
+  telegramUsername = null,
+  walletId = null
 ) {
   const username = await getUsernameForLogging(userId, telegramUsername);
   logger.info(
-    { username, startDate, endDate },
+    { username, startDate, endDate, walletId },
     "DB: Getting balance by date range"
   );
-  const earningsResult = await db
+  
+  let earningsQuery = db
     .selectFrom("transactions")
     .select((eb) => eb.fn.sum("amount").as("total"))
     .where("user_id", "=", userId)
     .where("type", "=", "earning")
     .where("created_at", ">=", startDate)
-    .where("created_at", "<=", endDate)
-    .executeTakeFirst();
-
-  const spendingsResult = await db
+    .where("created_at", "<=", endDate);
+  
+  let spendingsQuery = db
     .selectFrom("transactions")
     .select((eb) => eb.fn.sum("amount").as("total"))
     .where("user_id", "=", userId)
     .where("type", "=", "spending")
     .where("created_at", ">=", startDate)
-    .where("created_at", "<=", endDate)
-    .executeTakeFirst();
+    .where("created_at", "<=", endDate);
+  
+  if (walletId) {
+    earningsQuery = earningsQuery.where("wallet_id", "=", walletId);
+    spendingsQuery = spendingsQuery.where("wallet_id", "=", walletId);
+  }
+  
+  const earningsResult = await earningsQuery.executeTakeFirst();
+  const spendingsResult = await spendingsQuery.executeTakeFirst();
 
   const earnings = parseFloat(earningsResult?.total || "0");
   const spendings = parseFloat(spendingsResult?.total || "0");
