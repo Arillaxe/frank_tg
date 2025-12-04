@@ -141,6 +141,19 @@ export async function deleteTransaction(transactionId, userId) {
     .execute();
 }
 
+export async function deleteTransactionsByDateRange(
+  userId,
+  startDate,
+  endDate
+) {
+  return await db
+    .deleteFrom("transactions")
+    .where("user_id", "=", userId)
+    .where("created_at", ">=", startDate)
+    .where("created_at", "<=", endDate)
+    .execute();
+}
+
 export async function updateTransaction(
   transactionId,
   userId,
@@ -193,6 +206,59 @@ export async function getLastTransaction(userId) {
     .executeTakeFirst();
 }
 
+export async function isUserAllowed(userId) {
+  const user = await db
+    .selectFrom("allowed_users")
+    .selectAll()
+    .where("user_id", "=", userId)
+    .executeTakeFirst();
+  return !!user;
+}
+
+export async function isAdmin(userId) {
+  const user = await db
+    .selectFrom("allowed_users")
+    .selectAll()
+    .where("user_id", "=", userId)
+    .where("is_admin", "=", true)
+    .executeTakeFirst();
+  return !!user;
+}
+
+export async function addUser(userId, username) {
+  return await db
+    .insertInto("allowed_users")
+    .values({
+      user_id: userId,
+      username: username || null,
+      is_admin: false,
+    })
+    .onConflict((oc) =>
+      oc.column("user_id").doUpdateSet({
+        username: (eb) => eb.ref("excluded.username"),
+      })
+    )
+    .returningAll()
+    .executeTakeFirst();
+}
+
+export async function removeUser(userId) {
+  const result = await db
+    .deleteFrom("allowed_users")
+    .where("user_id", "=", userId)
+    .where("is_admin", "=", false)
+    .execute();
+  return result;
+}
+
+export async function getAllUsers() {
+  return await db
+    .selectFrom("allowed_users")
+    .selectAll()
+    .orderBy("created_at", "asc")
+    .execute();
+}
+
 export async function initDb() {
   await db.schema
     .createTable("transactions")
@@ -214,6 +280,17 @@ export async function initDb() {
     .addColumn("user_id", "bigint", (col) => col.notNull())
     .addColumn("role", "varchar(20)", (col) => col.notNull())
     .addColumn("content", "text", (col) => col.notNull())
+    .addColumn("created_at", "timestamp", (col) =>
+      col.defaultTo(sql`now()`).notNull()
+    )
+    .execute();
+
+  await db.schema
+    .createTable("allowed_users")
+    .ifNotExists()
+    .addColumn("user_id", "bigint", (col) => col.primaryKey())
+    .addColumn("username", "varchar(100)")
+    .addColumn("is_admin", "boolean", (col) => col.defaultTo(false).notNull())
     .addColumn("created_at", "timestamp", (col) =>
       col.defaultTo(sql`now()`).notNull()
     )
@@ -246,4 +323,6 @@ export async function initDb() {
     .on("conversation_messages")
     .column("created_at")
     .execute();
+
+  // Admin will be added automatically when they first message the bot
 }
